@@ -31,18 +31,19 @@ export default function TabLayout() {
           },
         }),
       }}>
-      <Tabs.Screen
-        name="ipos"
-        options={{
-          title: 'IPOs',
-          tabBarIcon: ({ color }) => <Ionicons size={24} name="trending-up" color={color} />,
-        }}
-      />
+
       <Tabs.Screen
         name="stocks"
         options={{
           title: 'Stocks',
           tabBarIcon: ({ color }) => <Ionicons size={24} name="bar-chart" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="ipos"
+        options={{
+          title: 'IPOs',
+          tabBarIcon: ({ color }) => <Ionicons size={24} name="trending-up" color={color} />,
         }}
       />
       <Tabs.Screen

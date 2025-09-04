@@ -1,5 +1,5 @@
 import { Alert } from "react-native";
-const BASE_URL = "http://192.168.1.118:5000";
+const BASE_URL = "https://nepse-data-y5f1.onrender.com";
 
 export interface IPOData {
   company_name: string;

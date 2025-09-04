@@ -3,9 +3,19 @@ import { useAppStore } from '@/store/appStore';
 import { ProcessedStock, searchStocks } from '@/utils/dataProcessing';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import NepseStockChart from '../../../components/NepseStockChart ';
+
+// Simple debounce implementation
+function debounce<T extends (...args: any[]) => any>(func: T, delay: number): T {
+  let timeoutId: NodeJS.Timeout;
+  return ((...args: Parameters<T>) => {
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => func(...args), delay);
+  }) as T;
+}
 
 export default function AllStocksScreen() {
   const {
@@ -16,27 +26,50 @@ export default function AllStocksScreen() {
     addToWatchlist,
     removeFromWatchlist,
   } = useAppStore();
-
   const { theme } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const searchInputRef = useRef<TextInput>(null);
+
+  // Create debounced version of setDebouncedQuery
+  const debouncedSetQuery = useRef(
+    debounce((text: string) => setDebouncedQuery(text), 300)
+  ).current;
+
+  // Update debounced query when searchQuery changes
+  useEffect(() => {
+    debouncedSetQuery(searchQuery);
+    // Clean up on unmount
+    return () => {
+      debouncedSetQuery.cancel?.();
+    };
+  }, [searchQuery, debouncedSetQuery]);
 
   const handleSearchChange = useCallback((text: string) => {
-    setSearchQuery(text);
+    setSearchQuery(text); // Update immediately for responsive UI
+  }, []);
+
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery('');
+    // Focus back on the input after clearing
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 100);
   }, []);
 
   const filteredStocks = useMemo(() => {
-    return searchStocks(stocks, searchQuery);
-  }, [stocks, searchQuery]);
+    return searchStocks(stocks, debouncedQuery);
+  }, [stocks, debouncedQuery]);
 
   const watchlistTickers = useMemo(() => {
     return new Set(watchlist.map(item => item.ticker));
   }, [watchlist]);
 
-  const handleStockPress = (stock: ProcessedStock) => {
+  const handleStockPress = useCallback((stock: ProcessedStock) => {
     router.push(`/stock-details/${stock.ticker}`);
-  };
+  }, []);
 
-  const handleWatchlistToggle = async (ticker: string) => {
+  const handleWatchlistToggle = useCallback(async (ticker: string) => {
     try {
       if (watchlistTickers.has(ticker)) {
         await removeFromWatchlist(ticker);
@@ -46,17 +79,19 @@ export default function AllStocksScreen() {
     } catch (error) {
       Alert.alert('Error', 'Failed to update watchlist');
     }
-  };
+  }, [watchlistTickers, removeFromWatchlist, addToWatchlist]);
 
-  const handlePriceAlert = (ticker: string) => {
+  const handlePriceAlert = useCallback((ticker: string) => {
     router.push(`/price-alert/${ticker}`);
-  };
+  }, []);
 
-  const renderStockItem = ({ item: stock }: { item: ProcessedStock }) => {
+  const renderStockItem = useCallback(({ item: stock }: { item: ProcessedStock }) => {
     const isInWatchlist = watchlistTickers.has(stock.ticker);
-
     return (
-      <TouchableOpacity style={[styles.stockCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]} onPress={() => handleStockPress(stock)}>
+      <TouchableOpacity
+        style={[styles.stockCard, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
+        onPress={() => handleStockPress(stock)}
+      >
         <View style={styles.stockHeader}>
           <View style={styles.stockInfo}>
             <Text style={[styles.stockTicker, { color: theme.colors.text }]}>{stock.ticker}</Text>
@@ -83,7 +118,6 @@ export default function AllStocksScreen() {
             </TouchableOpacity>
           </View>
         </View>
-
         <View style={styles.stockPricing}>
           <View style={styles.priceSection}>
             <Text style={[styles.currentPrice, { color: theme.colors.text }]}>{stock.formattedLTP}</Text>
@@ -92,7 +126,6 @@ export default function AllStocksScreen() {
             </Text>
           </View>
         </View>
-
         <View style={styles.stockDetails}>
           <View style={styles.detailItem}>
             <Text style={styles.detailLabel}>Open</Text>
@@ -113,39 +146,9 @@ export default function AllStocksScreen() {
         </View>
       </TouchableOpacity>
     );
-  };
+  }, [watchlistTickers, theme, handleStockPress, handleWatchlistToggle, handlePriceAlert]);
 
-  const renderHeader = useCallback(() => (
-    <View style={styles.header}>
-      <View style={[styles.searchContainer, { backgroundColor: theme.colors.surface }]}>
-        <Ionicons name="search" size={20} color={theme.colors.textSecondary} style={styles.searchIcon} />
-        <TextInput
-          style={[styles.searchInput, { color: theme.colors.text }]}
-          placeholder="Search stocks by ticker or name..."
-          value={searchQuery}
-          onChangeText={handleSearchChange}
-          placeholderTextColor={theme.colors.textSecondary}
-          autoCorrect={false}
-          autoCapitalize="none"
-          clearButtonMode="never"
-          returnKeyType="search"
-        />
-        {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
-            <Ionicons name="close-circle" size={20} color={theme.colors.textSecondary} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <View style={styles.statsContainer}>
-        <Text style={[styles.statsText, { color: theme.colors.textSecondary }]}>
-          {searchQuery ? `${filteredStocks.length} of ${stocks.length}` : `${stocks.length}`} stocks
-        </Text>
-      </View>
-    </View>
-  ), [searchQuery, filteredStocks.length, stocks.length, theme, handleSearchChange]);
-
-  const renderEmptyState = () => (
+  const renderEmptyState = useCallback(() => (
     <View style={styles.emptyState}>
       <Ionicons name="search-outline" size={64} color={theme.colors.textSecondary} />
       <Text style={[styles.emptyTitle, { color: theme.colors.text }]}>No stocks found</Text>
@@ -153,27 +156,74 @@ export default function AllStocksScreen() {
         Try adjusting your search terms or check back later
       </Text>
     </View>
-  );
+  ), [theme]);
+
+  const keyExtractor = useCallback((item: ProcessedStock) => item.ticker, []);
+
+  // Chart component as list header
+  const ListHeaderComponent = useCallback(() => (
+    <View style={[styles.chartContainer, { backgroundColor: theme.colors.surface }]}>
+      <NepseStockChart />
+    </View>
+  ), [theme.colors.surface]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.colors.background }]}>
+      {/* Fixed Header - Outside of FlatList */}
+      <View style={styles.header}>
+        <View style={[styles.searchContainer, { backgroundColor: theme.colors.surface }]}>
+          <Ionicons name="search" size={20} color={theme.colors.textSecondary} style={styles.searchIcon} />
+          <TextInput
+            ref={searchInputRef}
+            style={[styles.searchInput, { color: theme.colors.text }]}
+            placeholder="Search stocks by ticker or name..."
+            value={searchQuery}
+            onChangeText={handleSearchChange}
+            placeholderTextColor={theme.colors.textSecondary}
+            autoCorrect={false}
+            autoCapitalize="none"
+            clearButtonMode="never"
+            returnKeyType="search"
+            blurOnSubmit={false}
+            selectTextOnFocus={false}
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={handleClearSearch} style={styles.clearButton}>
+              <Ionicons name="close-circle" size={20} color={theme.colors.textSecondary} />
+            </TouchableOpacity>
+          )}
+        </View>
+        <View style={styles.statsContainer}>
+          <Text style={[styles.statsText, { color: theme.colors.textSecondary }]}>
+            {searchQuery ? `${filteredStocks.length} of ${stocks.length}` : `${stocks.length}`} stocks
+          </Text>
+        </View>
+      </View>
+
+      {/* FlatList with Chart as Header */}
       <FlatList
         data={filteredStocks}
         renderItem={renderStockItem}
-        keyExtractor={(item) => item.ticker}
-        ListHeaderComponent={renderHeader}
+        keyExtractor={keyExtractor}
         ListEmptyComponent={renderEmptyState}
+        ListHeaderComponent={ListHeaderComponent}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={refreshAllData} />
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refreshAllData}
+            colors={[theme.colors.primary]}
+          />
         }
         contentContainerStyle={styles.listContainer}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="none"
         removeClippedSubviews={false}
         maxToRenderPerBatch={10}
         updateCellsBatchingPeriod={50}
         initialNumToRender={10}
         windowSize={10}
+        getItemLayout={undefined} // Disable for dynamic heights
       />
     </SafeAreaView>
   );
@@ -184,11 +234,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#F2F2F7',
   },
+  header: {
+    padding: 16,
+    paddingBottom: 8,
+  },
   listContainer: {
     padding: 16,
-  },
-  header: {
-    marginBottom: 16,
+    paddingTop: 0, // Remove top padding since header has padding
   },
   searchContainer: {
     flexDirection: 'row',
@@ -222,6 +274,17 @@ const styles = StyleSheet.create({
   statsText: {
     fontSize: 14,
     color: '#8E8E93',
+  },
+  chartContainer: {
+    marginHorizontal: 0, // Remove horizontal margin since listContainer has padding
+    marginBottom: 12,
+    borderRadius: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+    overflow: 'hidden',
   },
   stockCard: {
     backgroundColor: '#FFFFFF',
@@ -311,7 +374,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '600',
     color: '#000000',
-    marginTop: 16,
     marginBottom: 8,
   },
   emptySubtitle: {
